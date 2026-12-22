@@ -24,15 +24,15 @@ const PIN = "sokuji-minji:3:9.2"; // 第1回の1問目（変わったら過去�
 // 出典：e-Gov 法令検索の刑事訴訟法・民事訴訟法（2026-11-18 に読んだ）。種類 → [答えの期限, 手続き（sosa 刑事の捜査・keiji 刑事の裁判・minji 民事の裁判）, 説明に出す条]
 const TB = {
   soti: ["48時間", "sosa", "刑事訴訟法 第203条"], "koryu-seikyu": ["24時間", "sosa", "刑事訴訟法 第205条"], koryu: ["10日", "sosa", "刑事訴訟法 第208条"],
-  "keiji-koso": ["14日（2週間）", "keiji", "刑事訴訟法 第373条"], "minji-koso": ["14日（2週間）", "minji", "民事訴訟法 第285条"], iiwatashi: ["2か月", "minji", "民事訴訟法 第251条"],
-  "sokuji-minji": ["1週間", "minji", "民事訴訟法 第332条"], encho: ["10日", "sosa", "刑事訴訟法 第208条"], "keiji-jokoku": ["14日（2週間）", "keiji", "刑事訴訟法 第414条"],
-  ryakushiki: ["14日（2週間）", "keiji", "刑事訴訟法 第465条"], "minji-jokoku": ["14日（2週間）", "minji", "民事訴訟法 第313条"], shogaku: ["14日（2週間）", "minji", "民事訴訟法 第378条"],
+  "keiji-koso": ["2週間", "keiji", "刑事訴訟法 第373条"], "minji-koso": ["2週間", "minji", "民事訴訟法 第285条"], iiwatashi: ["2か月", "minji", "民事訴訟法 第251条"],
+  "sokuji-minji": ["1週間", "minji", "民事訴訟法 第332条"], encho: ["10日", "sosa", "刑事訴訟法 第208条"], "keiji-jokoku": ["2週間", "keiji", "刑事訴訟法 第414条"],
+  ryakushiki: ["2週間", "keiji", "刑事訴訟法 第465条"], "minji-jokoku": ["2週間", "minji", "民事訴訟法 第313条"], shogaku: ["2週間", "minji", "民事訴訟法 第378条"],
   "72jikan": ["72時間", "sosa", "刑事訴訟法 第205条"], "sokuji-keiji": ["3日", "keiji", "刑事訴訟法 第422条"], saishin: ["30日", "minji", "民事訴訟法 第342条"],
-  "saishin-5nen": ["5年", "minji", "民事訴訟法 第342条"], "tokusoku-shikko": ["30日", "minji", "民事訴訟法 第392条"], "tokusoku-igi": ["14日（2週間）", "minji", "民事訴訟法 第391条"],
-  tegata: ["14日（2週間）", "minji", "民事訴訟法 第357条"],
+  "saishin-5nen": ["5年", "minji", "民事訴訟法 第342条"], "tokusoku-shikko": ["30日", "minji", "民事訴訟法 第392条"], "tokusoku-igi": ["2週間", "minji", "民事訴訟法 第391条"],
+  tegata: ["2週間", "minji", "民事訴訟法 第357条"],
 };
 // 期間の並び（短い順）
-const ORDER = ["24時間", "48時間", "72時間", "3日", "1週間", "10日", "14日（2週間）", "30日", "2か月", "5年"];
+const ORDER = ["24時間", "48時間", "72時間", "3日", "1週間", "10日", "2週間", "30日", "2か月", "5年"];
 // 説明に当てはまりうるので、まちがいの選び肢にしない組（場面ごとに期間は1つなので無し）
 const NEVER = {};
 {
@@ -67,6 +67,11 @@ const NEVER = {};
   check(`問題：${G.KINDS.length}種類×${N}問で、選び肢（やさしい3・ほか4）・答えは1つ・答えと系統が資料の表どおり・出典がある`.replace("答えと系統が資料", "答えと系統が条文"), Object.keys(bad).length === 0, JSON.stringify(bad));
   const total = Object.values(seen).reduce((a, s) => a + s.size, 0), few = G.KINDS.filter((k) => seen[k.id].size < 12).map((k) => `${k.id}:${seen[k.id].size}`);
   check("問題の数：全部で300通り以上・どの種類も12通り以上（好きなだけ遊んでも同じ問題が続かない。game-dev.md F6）", total >= 300 && few.length === 0, `${total}通り ${few.join(",")}`);
+  { // 正解だけがいちばん長い選び肢だと、読まずに長いものを選ぶだけで当たる（2026-12-22 は51%）。ふつう・むずかしいは1つも無く、全体も20%以下
+    let lg = 0, tot = 0, hard = 0;
+    for (const k of G.KINDS) for (let s = 0; s < 400; s++) { const P = G.make(`${k.id}|len${s}`), L = P.opts.map((o) => [...o].length), at = P.opts.indexOf(P.ans); tot++; if (L[at] > Math.max(...L.filter((_, i) => i !== at))) { lg++; if (k.lv > 0) hard++; } }
+    check(`選び肢：正解だけがいちばん長い問題が全体の20%以下・ふつう/むずかしいは0（${lg}/${tot}・うち上級側 ${hard}）`, lg / tot <= 0.2 && hard === 0, `${lg}/${tot} ${hard}`);
+  }
   { // 上級は前の日の上級と同じ種類を避ける（目安 15% 以下）。2026-12-24 より前の日は前のやり方のまま
     const D0 = Date.parse("2026-12-24T00:00:00Z"); let same = 0, tot = 0, prev = null;
     for (let i = 0; i < 56; i++) { const d = new Date(D0 + i * 864e5).toISOString().slice(0, 10), ks = G.hardTags(d).map((t) => t.split("|")[0]); if (new Set(ks).size !== 3) same += 99; if (prev) for (const k of ks) { tot++; if (prev.includes(k)) same++; } prev = ks; }
