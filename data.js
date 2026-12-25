@@ -19,6 +19,11 @@
   const LEVELS = ["24時間", "48時間", "72時間", "3日", "1週間", "10日", "2週間", "30日", "2か月", "5年"];
   // 同じ長さの期限（72時間と3日）は、選び肢に両方を出さない。片方が答えならもう片方を、どちらも答えでないなら3日を外す（CodeRabbit saiban-kigen#1）
   const SAME = { "72時間": "3日", "3日": "72時間" };
+  // 別の言い方（やさしい soti・koryu-seikyu は、まぎらわしい期限を選び肢に入れず、残りが3文字以下で答え「48時間」「24時間」だけが最長だった。2026-12-25）。
+  // 「日」と「日間」・「か月」と「か月間」は同じ長さを言い換えただけ。72時間と3日のように数え方で意味が変わるものは言い換えず、条文の言い方のまま。
+  // 使うのは FIX（2026-12-26）以降の問題だけ（過去の日・保存ずみの記録の札は、いつも前のまま）。選び肢には、同じ長さの期限を両方の言い方で並べない。
+  const ALT = { "10日": "10日間", "30日": "30日間", "2か月": "2か月間" };
+  const FIX = "2026-12-26";
   // 2段目「どのきまり？」の3つ
   const GRP_OF = {};
   const GROUPS = {
@@ -43,28 +48,44 @@
   // part:pickN:end
 
   // 選び肢：やさしいは3つ（まぎらわしい期間 near を入れない）、ふつうは4つ、むずかしいは4つ（near を1つ必ず入れる）
-  function distract(R, a, lv, near, si) {
+  function distract(R, a, lv, near, si, nw) {
     const all = LEVELS.map((_, i) => i).filter((i) => i !== a && LEVELS[i] !== (SAME[LEVELS[a]] || "3日"));
-    if (lv === 0) return tieLong(a, pickN(R, all.filter((i) => !near.includes(i)), 2), all.filter((i) => !near.includes(i)), si);
-    if (lv === 1) return tieLong(a, pickN(R, all, 3), all, si);
+    if (lv === 0) return tieLong(a, pickN(R, all.filter((i) => !near.includes(i)), 2), all.filter((i) => !near.includes(i)), si, nw);
+    if (lv === 1) return tieLong(a, pickN(R, all, 3), all, si, nw);
     const nb = all.filter((i) => near.includes(i)), rest = all.filter((i) => !near.includes(i));
     const ds = [...pickN(R, nb, 1), ...pickN(R, rest, 2)];
-    return tieLong(a, ds, rest, si);
+    return tieLong(a, ds, rest, si, nw);
+  }
+  // 札（tag）が FIX より前の問題か：日の札は日付、練習・とことんの札は作った時刻（rid の先頭8字）で見る。どちらでもない札（検査用など）は新しい扱い
+  function legacy(tag) {
+    const t = String(tag); let m = /\|(\d{4}-\d{2}-\d{2}):/.exec(t);
+    if (m) return m[1] < FIX;
+    m = /\|([0-9a-z]{8})[0-9a-z]*:/.exec(t);
+    return !!m && parseInt(m[1], 36) < Date.parse(FIX + "T00:00:00+09:00");
   }
   // 答えのラベルが選び肢のなかで厳密にいちばん長いと、読まずに長い選び肢を選ぶだけで当たる（2026-12-22 おもしろさの見直し：51%）。
   // そのときは、まちがいの1つ（最後）を、答えと同じ長さ以上の別のまちがいに入れかえる。R は引かない（呼ぶ回数は変えない）。入れかえ先は si で決める。
-  function tieLong(a, ds, pool, si) {
-    const L = (i) => [...LEVELS[i]].length;
+  // 入れかえ先が無い（やさしい soti・koryu-seikyu）ときは、新しい札だけ、別の言い方（ALT）が答えと同じ長さ以上の期限を入れる（labelOf で言い換える）。
+  function tieLong(a, ds, pool, si, nw) {
+    const L = (i) => [...LEVELS[i]].length, LA = (i) => [...(ALT[LEVELS[i]] || LEVELS[i])].length;
     if (ds.some((i) => L(i) >= L(a))) return ds;
     const c = pool.filter((i) => !ds.includes(i) && L(i) >= L(a));
-    if (!c.length) return ds;
-    return [...ds.slice(0, -1), c[si % c.length]];
+    if (c.length) return [...ds.slice(0, -1), c[si % c.length]];
+    if (!nw || ds.some((i) => LA(i) >= L(a))) return ds;
+    const d = pool.filter((i) => !ds.includes(i) && LA(i) >= L(a));
+    return d.length ? [...ds.slice(0, -1), d[si % d.length]] : ds;
+  }
+  // 選び肢の字。まちがいの中に、字が答えより短い（正解だけが最長になる）ときだけ、その中の1つを別の言い方にする
+  function labelsOf(a, ds, nw) {
+    const L = (s) => [...s].length, out = ds.map((i) => LEVELS[i]);
+    if (nw && out.every((o) => L(o) < L(LEVELS[a]))) { const j = ds.findIndex((i) => ALT[LEVELS[i]] && L(ALT[LEVELS[i]]) >= L(LEVELS[a])); if (j >= 0) out[j] = ALT[out[j]]; }
+    return [LEVELS[a], ...out];
   }
   function kigenQ(a, sit, near) {
-    return (R, lv) => {
-      const si = ri(R, 0, sit.length - 1), ds = distract(R, a, lv, near, si);
-      const q = sit[si] + "　期間は？";
-      return { type: "act", media: sit.media, q, opts: shuffle(R, [a, ...ds]).map((i) => LEVELS[i]), ans: LEVELS[a], rev: false, v: `${si}:${ds.join(".")}` };
+    return (R, lv, nw) => {
+      const si = ri(R, 0, sit.length - 1), ds = distract(R, a, lv, near, si, nw);
+      const ids = [a, ...ds], lab = labelsOf(a, ds, nw), q = sit[si] + "　期間は？";
+      return { type: "act", media: sit.media, q, opts: shuffle(R, ids).map((i) => lab[ids.indexOf(i)]), ans: LEVELS[a], rev: false, v: `${si}:${ds.join(".")}` };
     };
   }
   // id：種類、lv：難しさ、ans：答えの期限、grp：手続き（sosa・keiji・minji）、src：出典の法令、name：帳に出す名前、look：1回目のヒント、key：2回目のヒント（条文の言葉）、why：説明（法令の名前と条を書く）、sit：言い方、near：まぎらわしい期間、media：問いの見出し
@@ -164,7 +185,7 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = Object.prototype.hasOwnProperty.call(BY, kind) ? BY[kind] : null;
     if (!k) return null;
-    const p = k.make(rng(seedOf(tag)), k.lv);
+    const p = k.make(rng(seedOf(tag)), k.lv, !legacy(tag));
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, key: k.key, why: k.why, grp: k.grp, gwhy: GRP_WHY[k.grp], src: k.src.map((s) => SRC[s]), ...p };
   }
   // 同じ問題かを見分ける鍵（種類・言い方・選び肢の組）

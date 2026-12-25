@@ -33,6 +33,8 @@ const TB = {
 };
 // 期間の並び（短い順）
 const ORDER = ["24時間", "48時間", "72時間", "3日", "1週間", "10日", "2週間", "30日", "2か月", "5年"];
+// 別の言い方（2026-12-26 以降の札だけ。「日」と「日間」・「か月」と「か月間」は同じ長さ。72時間と3日は数え方で意味が変わるので言い換えない）
+const ALTS = ["10日間", "30日間", "2か月間"];
 // 説明に当てはまりうるので、まちがいの選び肢にしない組（場面ごとに期間は1つなので無し）
 const NEVER = {};
 {
@@ -41,7 +43,7 @@ const NEVER = {};
     seen[k.id] = new Set();
     for (let s = 0; s < N; s++) {
       const P = G.make(`${k.id}|qa${s}`), why = [], n = k.lv === 0 ? 3 : 4;
-      if (P.opts.length !== n || new Set(P.opts).size !== n || !P.opts.includes(P.ans) || P.opts.some((o) => !ORDER.includes(o))) why.push(`選び肢が${n}つちがう・答えを含まない`);
+      if (P.opts.length !== n || new Set(P.opts).size !== n || !P.opts.includes(P.ans) || P.opts.some((o) => !ORDER.includes(o) && !ALTS.includes(o))) why.push(`選び肢が${n}つちがう・答えを含まない`);
       if ([P.q, P.media, ...P.opts].some((x) => typeof x !== "string" || !x || /undefined|NaN|null|\$\{|＠/.test(x))) why.push("中身が空");
       const t = TB[k.id], near = k.near.map((i) => ORDER[i]);
       if (!t) why.push("条文の表に無い種類");
@@ -71,6 +73,25 @@ const NEVER = {};
     let lg = 0, tot = 0, hard = 0;
     for (const k of G.KINDS) for (let s = 0; s < 400; s++) { const P = G.make(`${k.id}|len${s}`), L = P.opts.map((o) => [...o].length), at = P.opts.indexOf(P.ans); tot++; if (L[at] > Math.max(...L.filter((_, i) => i !== at))) { lg++; if (k.lv > 0) hard++; } }
     check(`選び肢：正解だけがいちばん長い問題が全体の20%以下・ふつう/むずかしいは0（${lg}/${tot}・うち上級側 ${hard}）`, lg / tot <= 0.2 && hard === 0, `${lg}/${tot} ${hard}`);
+  }
+  { // やさしい soti・koryu-seikyu は、近い期限を選び肢に入れず、正解だけが最長（400問中400問）だった。2026-12-26 以降の札は別の言い方（10日間など）を混ぜる。前の札は前のまま
+    const len = (P) => { const L = P.opts.map((o) => [...o].length), at = P.opts.indexOf(P.ans); return L[at] > Math.max(...L.filter((_, i) => i !== at)); };
+    const per = {}, bad = [];
+    for (const id of ["soti", "koryu-seikyu"]) {
+      per[id] = 0;
+      for (let s = 0; s < 400; s++) {
+        const P = G.make(`${id}|len${s}`), Q = G.make(`${id}|2026-12-26:d${s}`); if (len(P)) per[id]++;
+        const norm = P.opts.map((o) => o.replace(/日間$/, "日").replace(/か月間$/, "か月"));
+        if (new Set(norm).size !== P.opts.length || !P.opts.includes(P.ans) || P.opts.includes("72時間") || P.opts.includes("3日") || ALTS.includes(P.ans)) bad.push(P.opts.join("/"));
+        if (len(Q) && s < 50) bad.push("日の札:" + Q.opts.join("/"));
+      }
+    }
+    check(`選び肢：やさしい soti・koryu-seikyu で正解だけが最長の問題が3割以下（${per.soti}/400・${per["koryu-seikyu"]}/400）。言い換えた選び肢は答えと重ならない`, per.soti <= 120 && per["koryu-seikyu"] <= 120 && bad.length === 0, per.soti + " " + per["koryu-seikyu"] + " " + bad.slice(0, 3).join(" | "));
+    // 前の日・保存ずみの札は変わらない（言い換えが入らず、前に作った選び肢のまま）
+    const OLD = { "soti|2026-12-25:d0": "10日/5年/48時間", "soti|2026-11-20:d1": "48時間/2か月/10日", "koryu-seikyu|2026-12-25:d0": "5年/24時間/30日", "koryu-seikyu|2026-12-01:d1": "1週間/10日/24時間", "soti|mjabcdef123456:0:0:1": "2週間/5年/48時間", "koryu-seikyu|mj0000000abcde:01:3:2": "24時間/10日/5年" };
+    const chg = Object.entries(OLD).filter(([t, o]) => G.make(t).opts.join("/") !== o).map(([t]) => t);
+    let oldAlt = 0; for (let i = 0; i < 28; i++) for (const t of [...G.dailyTags(new Date(Date.parse("2026-11-18T00:00:00Z") + i * 864e5).toISOString().slice(0, 10)), ...G.hardTags(new Date(Date.parse("2026-11-18T00:00:00Z") + i * 864e5).toISOString().slice(0, 10))]) if (G.make(t).opts.some((o) => ALTS.includes(o))) oldAlt++;
+    check("過去の日（2026-12-25 まで）と、前に作った練習の札は、選び肢が前のまま・言い換えが入らない", chg.length === 0 && oldAlt === 0, chg.join(",") + " " + oldAlt);
   }
   { // 上級は前の日の上級と同じ種類を避ける（目安 15% 以下）。2026-12-24 より前の日は前のやり方のまま
     const D0 = Date.parse("2026-12-24T00:00:00Z"); let same = 0, tot = 0, prev = null;
